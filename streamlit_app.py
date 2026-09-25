@@ -1030,21 +1030,63 @@ elif page == "🎯 MCQ Generator":
             ):
 
                 st.session_state.mcq = ask_question(
-                    """
-Generate 20 multiple-choice questions
+    """
+Generate 20 important multiple-choice questions
 from the uploaded PDF.
 
-Rules:
+IMPORTANT:
+Do NOT use a Markdown table.
+Do NOT use | characters.
+Do NOT use a table format.
+Do NOT use HTML tags such as <br>.
+Do NOT use Markdown bold symbols such as **.
 
-- Each question must have 4 options
-  (A, B, C, D).
-- Mention the correct answer.
-- Give a one-line explanation
-  for the correct answer.
-- Use ONLY the uploaded PDF.
-- Number all questions properly.
+Use EXACTLY the following format for every question:
+
+Question 1:
+Write the question here.
+
+A. First option
+B. Second option
+C. Third option
+D. Fourth option
+
+Correct Answer: B
+
+Explanation:
+Write one short explanation here.
+
+Question 2:
+Write the question here.
+
+A. First option
+B. Second option
+C. Third option
+D. Fourth option
+
+Correct Answer: A
+
+Explanation:
+Write one short explanation here.
+
+Continue this exact format until Question 20.
+
+Rules:
+- Generate exactly 20 questions.
+- Every question must have exactly 4 options.
+- Options must be A, B, C and D.
+- Give the correct answer after the options.
+- Give a short explanation after the correct answer.
+- Use ONLY information from the uploaded PDF.
+- Do not use outside knowledge.
+- Do not create a Markdown table.
+- Do not use | characters.
+- Do not use <br> tags.
+- Do not use ** symbols.
+- Keep the questions clear and suitable for university examination preparation.
 """
-                )
+)
+
 
         if st.session_state.mcq:
 
