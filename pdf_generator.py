@@ -1,105 +1,176 @@
 
+import os
+import re
+from io import BytesIO
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER, TA_LEFT
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
     SimpleDocTemplate,
     Paragraph,
     Spacer,
     Table,
-    TableStyle
+    TableStyle,
 )
-
-from reportlab.lib import colors
-from reportlab.lib.styles import (
-    getSampleStyleSheet,
-    ParagraphStyle
-)
-
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.enums import TA_CENTER
-
-from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.pdfbase import pdfmetrics
-
-from io import BytesIO
-
-import re
-import os
-import html
 
 
 # =========================================================
 # FONT SETUP
 # =========================================================
 
-font_candidates = [
-    (r"C:\Windows\Fonts\arial.ttf",
-     r"C:\Windows\Fonts\arialbd.ttf"),
+def setup_fonts():
+    """
+    Try to use a Unicode font available on Windows.
+    Falls back to Helvetica if no suitable font is found.
+    """
 
-    (r"C:\Windows\Fonts\segoeui.ttf",
-     r"C:\Windows\Fonts\segoeuib.ttf")
-]
+    regular_fonts = [
+        r"C:\Windows\Fonts\arial.ttf",
+        r"C:\Windows\Fonts\segoeui.ttf",
+        r"C:\Windows\Fonts\calibri.ttf",
+    ]
 
-NORMAL_FONT = "Helvetica"
-BOLD_FONT = "Helvetica-Bold"
+    bold_fonts = [
+        r"C:\Windows\Fonts\arialbd.ttf",
+        r"C:\Windows\Fonts\segoeuib.ttf",
+        r"C:\Windows\Fonts\calibrib.ttf",
+    ]
 
-for normal_path, bold_path in font_candidates:
+    regular_font = None
+    bold_font = None
 
-    if os.path.exists(normal_path):
+    for path in regular_fonts:
+        if os.path.exists(path):
+            regular_font = path
+            break
 
+    for path in bold_fonts:
+        if os.path.exists(path):
+            bold_font = path
+            break
+
+    if regular_font and bold_font:
         try:
-
             pdfmetrics.registerFont(
-                TTFont("VisionFont", normal_path)
+                TTFont("VisionRegular", regular_font)
             )
 
-            if os.path.exists(bold_path):
+            pdfmetrics.registerFont(
+                TTFont("VisionBold", bold_font)
+            )
 
-                pdfmetrics.registerFont(
-                    TTFont("VisionFontBold", bold_path)
-                )
-
-                NORMAL_FONT = "VisionFont"
-                BOLD_FONT = "VisionFontBold"
-
-            else:
-
-                NORMAL_FONT = "VisionFont"
-                BOLD_FONT = "VisionFont"
-
-            break
+            return "VisionRegular", "VisionBold"
 
         except Exception:
             pass
 
+    return "Helvetica", "Helvetica-Bold"
 
-# =========================================================
-# PAGE NUMBER
-# =========================================================
 
-def add_page_number(canvas, doc):
-
-    canvas.saveState()
-
-    canvas.setFont(NORMAL_FONT, 8)
-
-    canvas.drawCentredString(
-        A4[0] / 2,
-        20,
-        f"VisionAI - Page {doc.page}"
-    )
-
-    canvas.restoreState()
+REGULAR_FONT, BOLD_FONT = setup_fonts()
 
 
 # =========================================================
-# CLEAN TEXT
+# TEXT CLEANING
 # =========================================================
 
 def clean_text(text):
+    """
+    Clean AI-generated text before sending it to ReportLab.
 
-    if not text:
+    Important:
+    - Preserves question numbers.
+    - Preserves normal punctuation.
+    - Removes broken encoding characters.
+    - Removes Markdown/HTML artifacts.
+    - Preserves line breaks.
+    """
+
+    if text is None:
         return ""
 
-    # Convert HTML line breaks to actual newlines
+    text = str(text)
+
+    # -----------------------------------------------------
+    # NORMALIZE LINE BREAKS
+    # -----------------------------------------------------
+
+    text = text.replace("\r\n", "\n")
+    text = text.replace("\r", "\n")
+
+    # -----------------------------------------------------
+    # REMOVE ZERO-WIDTH / INVISIBLE CHARACTERS
+    # -----------------------------------------------------
+
+    text = text.replace("\u200b", "")
+    text = text.replace("\u200c", "")
+    text = text.replace("\u200d", "")
+    text = text.replace("\ufeff", "")
+
+    # -----------------------------------------------------
+    # FIX COMMON ENCODING / PDF ARTIFACTS
+    # -----------------------------------------------------
+
+    replacements = {
+
+        # Replacement characters
+        "�": "",
+
+        # Box characters
+        "■": "",
+        "□": "",
+        "▪": "-",
+        "▫": "-",
+
+        # Smart quotes
+        "“": '"',
+        "”": '"',
+        "„": '"',
+
+        "‘": "'",
+        "’": "'",
+        "‚": "'",
+
+        # Dash characters
+        "–": "-",
+        "—": "-",
+        "−": "-",
+
+        # Ellipsis
+        "…": "...",
+
+        # Non-breaking space
+        "\u00A0": " ",
+    }
+
+    for old, new in replacements.items():
+        text = text.replace(old, new)
+
+    # -----------------------------------------------------
+    # REMOVE MARKDOWN LINKS
+    #
+    # [Chapter 1](http://example.com)
+    #
+    # becomes:
+    #
+    # Chapter 1
+    # -----------------------------------------------------
+
+    text = re.sub(
+        r"\[([^\]]+)\]\([^)]+\)",
+        r"\1",
+        text
+    )
+
+    # -----------------------------------------------------
+    # REMOVE HTML LINE BREAKS
+    # -----------------------------------------------------
+
     text = re.sub(
         r"<br\s*/?>",
         "\n",
@@ -107,69 +178,178 @@ def clean_text(text):
         flags=re.IGNORECASE
     )
 
-    # Remove other unwanted HTML tags
+    # -----------------------------------------------------
+    # REMOVE HTML TAGS
+    # -----------------------------------------------------
+
     text = re.sub(
-        r"</?(?!b>|/b>|i>|/i>)[^>]+>",
+        r"<[^>]+>",
         "",
         text
     )
 
-    # Convert HTML entities
-    text = html.unescape(text)
+    # -----------------------------------------------------
+    # REMOVE MARKDOWN HEADING SYMBOLS
+    #
+    # ### Introduction
+    #
+    # becomes:
+    #
+    # Introduction
+    # -----------------------------------------------------
 
-    # Remove Markdown bold markers
-    text = text.replace("**", "")
+    text = re.sub(
+        r"^\s*#{1,6}\s+",
+        "",
+        text,
+        flags=re.MULTILINE
+    )
 
-    # Remove Markdown italic markers
-    text = text.replace("__", "")
+    # -----------------------------------------------------
+    # REMOVE MARKDOWN CODE FENCES
+    # -----------------------------------------------------
 
-    # Remove code markers
-    text = text.replace("`", "")
+    text = re.sub(
+        r"^```.*$",
+        "",
+        text,
+        flags=re.MULTILINE
+    )
 
-    # Fix characters that commonly appear as squares
-    replacements = {
-        "■": "-",
-        "□": "-",
-        "�": "",
-        "–": "-",
-        "—": "-",
-        "→": "->",
-        "←": "<-",
-        "“": '"',
-        "”": '"',
-        "‘": "'",
-        "’": "'",
-        "•": "-",
-        "…": "..."
-    }
+    # -----------------------------------------------------
+    # CLEAN MARKDOWN HORIZONTAL LINES
+    # -----------------------------------------------------
 
-    for old, new in replacements.items():
-        text = text.replace(old, new)
+    text = re.sub(
+        r"^\s*[-*_]{3,}\s*$",
+        "",
+        text,
+        flags=re.MULTILINE
+    )
+
+    # -----------------------------------------------------
+    # REMOVE TRAILING SPACES
+    # -----------------------------------------------------
+
+    lines = []
+
+    for line in text.split("\n"):
+
+        # Replace tabs with spaces
+        line = line.replace("\t", " ")
+
+        # Remove excessive spaces
+        line = re.sub(
+            r" {2,}",
+            " ",
+            line
+        )
+
+        # Remove spaces around lines
+        line = line.strip()
+
+        lines.append(line)
+
+    text = "\n".join(lines)
+
+    # -----------------------------------------------------
+    # REMOVE EXCESSIVE EMPTY LINES
+    # -----------------------------------------------------
+
+    text = re.sub(
+        r"\n{3,}",
+        "\n\n",
+        text
+    )
 
     return text.strip()
 
 
 # =========================================================
-# FORMAT TEXT FOR REPORTLAB
+# ESCAPE TEXT FOR REPORTLAB
 # =========================================================
 
-def format_text(text, bold=False):
+def escape_pdf_text(text):
+    """
+    Escape HTML-sensitive characters for ReportLab.
+    """
+
+    if text is None:
+        return ""
+
+    text = str(text)
+
+    text = text.replace("&", "&amp;")
+    text = text.replace("<", "&lt;")
+    text = text.replace(">", "&gt;")
+
+    return text
+
+
+# =========================================================
+# INLINE MARKDOWN FORMAT
+# =========================================================
+
+def format_inline(text):
+    """
+    Convert simple Markdown formatting into ReportLab markup.
+    """
+
+    if text is None:
+        return ""
+
+    text = str(text)
+
+    # -----------------------------------------------------
+    # Clean first
+    # -----------------------------------------------------
 
     text = clean_text(text)
 
     if not text:
         return ""
 
-    # Escape XML characters
-    text = (
+    # -----------------------------------------------------
+    # Escape HTML
+    # -----------------------------------------------------
+
+    text = escape_pdf_text(text)
+
+    # -----------------------------------------------------
+    # BOLD
+    #
+    # **important**
+    # -----------------------------------------------------
+
+    text = re.sub(
+        r"\*\*(.+?)\*\*",
+        r"<b>\1</b>",
         text
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
     )
 
-    if bold:
-        text = f"<b>{text}</b>"
+    # -----------------------------------------------------
+    # ITALIC
+    #
+    # *important*
+    # -----------------------------------------------------
+
+    text = re.sub(
+        r"(?<!\*)\*([^*\n]+?)\*(?!\*)",
+        r"<i>\1</i>",
+        text
+    )
+
+    # -----------------------------------------------------
+    # INLINE CODE
+    #
+    # `code`
+    # -----------------------------------------------------
+
+    text = re.sub(
+        r"`([^`]+)`",
+        r'<font name="Courier">\1</font>',
+        text
+    )
 
     return text
 
@@ -179,22 +359,154 @@ def format_text(text, bold=False):
 # =========================================================
 
 def is_table_separator(line):
+    """
+    Check whether a line is a Markdown table separator.
 
-    line = line.strip()
+    Example:
+
+    |---|---|---|
+    """
 
     if "|" not in line:
         return False
 
-    cells = line.strip("|").split("|")
+    parts = [
+        part.strip()
+        for part in line.strip().strip("|").split("|")
+    ]
 
-    for cell in cells:
+    if not parts:
+        return False
 
-        cell = cell.strip()
+    return all(
+        re.fullmatch(r":?-{3,}:?", part)
+        for part in parts
+    )
 
-        if not re.fullmatch(r":?-+:?", cell):
-            return False
 
-    return True
+# =========================================================
+# PARSE MARKDOWN TABLE
+# =========================================================
+
+def parse_markdown_table(lines, start_index):
+    """
+    Parse a Markdown table.
+
+    Returns:
+        (rows, next_index)
+    """
+
+    if start_index + 1 >= len(lines):
+        return None, start_index
+
+    header = lines[start_index].strip()
+    separator = lines[start_index + 1].strip()
+
+    if "|" not in header:
+        return None, start_index
+
+    if not is_table_separator(separator):
+        return None, start_index
+
+    table_lines = [header]
+
+    i = start_index + 2
+
+    while i < len(lines):
+
+        current = lines[i].strip()
+
+        if not current:
+            break
+
+        if "|" not in current:
+            break
+
+        table_lines.append(current)
+
+        i += 1
+
+    rows = []
+
+    for line in table_lines:
+
+        line = line.strip()
+
+        if line.startswith("|"):
+            line = line[1:]
+
+        if line.endswith("|"):
+            line = line[:-1]
+
+        cells = [
+            cell.strip()
+            for cell in line.split("|")
+        ]
+
+        rows.append(cells)
+
+    if not rows:
+        return None, start_index
+
+    return rows, i
+
+
+# =========================================================
+# PAGE FOOTER
+# =========================================================
+
+def add_page_number(canvas, doc):
+    """
+    Add professional footer and page number.
+    """
+
+    canvas.saveState()
+
+    width, height = A4
+
+    # -----------------------------------------------------
+    # Footer line
+    # -----------------------------------------------------
+
+    canvas.setStrokeColor(
+        colors.HexColor("#D9DDE7")
+    )
+
+    canvas.setLineWidth(0.5)
+
+    canvas.line(
+        20 * mm,
+        15 * mm,
+        width - 20 * mm,
+        15 * mm
+    )
+
+    # -----------------------------------------------------
+    # Footer text
+    # -----------------------------------------------------
+
+    canvas.setFont(
+        REGULAR_FONT,
+        8
+    )
+
+    canvas.setFillColor(
+        colors.HexColor("#667085")
+    )
+
+    canvas.drawString(
+        20 * mm,
+        9 * mm,
+        "VisionAI | AI Subject Guide & Question Bank"
+    )
+
+    canvas.drawRightString(
+        width - 20 * mm,
+        9 * mm,
+        f"Page {doc.page}"
+    )
+
+    canvas.restoreState()
 
 
 # =========================================================
@@ -202,18 +514,41 @@ def is_table_separator(line):
 # =========================================================
 
 def create_pdf(text, filename=None):
+    """
+    Create a professional PDF from AI-generated content.
+
+    Parameters:
+        text     : AI-generated content.
+        filename : Optional filename kept for compatibility.
+
+    Returns:
+        PDF data as bytes.
+    """
+
+    # =====================================================
+    # BUFFER
+    # =====================================================
 
     buffer = BytesIO()
 
+    # =====================================================
+    # PDF DOCUMENT
+    # =====================================================
+
     pdf = SimpleDocTemplate(
+
         buffer,
+
         pagesize=A4,
 
-        rightMargin=45,
-        leftMargin=45,
+        rightMargin=20 * mm,
+        leftMargin=20 * mm,
+        topMargin=20 * mm,
+        bottomMargin=22 * mm,
 
-        topMargin=45,
-        bottomMargin=40
+        title="VisionAI - AI Subject Guide & Question Bank",
+
+        author="VisionAI"
     )
 
     # =====================================================
@@ -222,84 +557,260 @@ def create_pdf(text, filename=None):
 
     styles = getSampleStyleSheet()
 
+    # -----------------------------------------------------
+    # TITLE
+    # -----------------------------------------------------
+
     title_style = ParagraphStyle(
+
         "VisionTitle",
+
         parent=styles["Title"],
+
         fontName=BOLD_FONT,
-        fontSize=18,
-        leading=22,
+
+        fontSize=21,
+
+        leading=26,
+
         alignment=TA_CENTER,
+
+        textColor=colors.HexColor("#172033"),
+
         spaceAfter=6
     )
+
+    # -----------------------------------------------------
+    # SUBTITLE
+    # -----------------------------------------------------
 
     subtitle_style = ParagraphStyle(
+
         "VisionSubtitle",
+
         parent=styles["Normal"],
-        fontName=BOLD_FONT,
-        fontSize=11,
-        leading=15,
+
+        fontName=REGULAR_FONT,
+
+        fontSize=10,
+
+        leading=14,
+
         alignment=TA_CENTER,
-        spaceAfter=20
+
+        textColor=colors.HexColor("#667085"),
+
+        spaceAfter=18
     )
 
-    heading_style = ParagraphStyle(
-        "VisionHeading",
-        parent=styles["Heading2"],
+    # -----------------------------------------------------
+    # H1
+    # -----------------------------------------------------
+
+    h1_style = ParagraphStyle(
+
+        "VisionH1",
+
+        parent=styles["Heading1"],
+
         fontName=BOLD_FONT,
-        fontSize=13,
-        leading=17,
-        spaceBefore=12,
-        spaceAfter=8
+
+        fontSize=16,
+
+        leading=21,
+
+        textColor=colors.HexColor("#172033"),
+
+        spaceBefore=14,
+
+        spaceAfter=8,
+
+        keepWithNext=True
     )
+
+    # -----------------------------------------------------
+    # H2
+    # -----------------------------------------------------
+
+    h2_style = ParagraphStyle(
+
+        "VisionH2",
+
+        parent=styles["Heading2"],
+
+        fontName=BOLD_FONT,
+
+        fontSize=13,
+
+        leading=17,
+
+        textColor=colors.HexColor("#344054"),
+
+        spaceBefore=10,
+
+        spaceAfter=6,
+
+        keepWithNext=True
+    )
+
+    # -----------------------------------------------------
+    # H3
+    # -----------------------------------------------------
+
+    h3_style = ParagraphStyle(
+
+        "VisionH3",
+
+        parent=styles["Heading3"],
+
+        fontName=BOLD_FONT,
+
+        fontSize=11,
+
+        leading=15,
+
+        textColor=colors.HexColor("#475467"),
+
+        spaceBefore=8,
+
+        spaceAfter=4,
+
+        keepWithNext=True
+    )
+
+    # -----------------------------------------------------
+    # NORMAL
+    # -----------------------------------------------------
 
     normal_style = ParagraphStyle(
+
         "VisionNormal",
+
         parent=styles["Normal"],
-        fontName=NORMAL_FONT,
+
+        fontName=REGULAR_FONT,
+
         fontSize=10,
+
         leading=15,
+
+        textColor=colors.HexColor("#202733"),
+
+        alignment=TA_LEFT,
+
         spaceAfter=6
     )
 
+    # -----------------------------------------------------
+    # QUESTION
+    # -----------------------------------------------------
+
     question_style = ParagraphStyle(
+
         "VisionQuestion",
-        parent=styles["Normal"],
-        fontName=NORMAL_FONT,
-        fontSize=10,
+
+        parent=normal_style,
+
+        fontName=BOLD_FONT,
+
+        fontSize=10.5,
+
         leading=15,
-        leftIndent=5,
-        spaceAfter=7
+
+        textColor=colors.HexColor("#172033"),
+
+        spaceBefore=7,
+
+        spaceAfter=5,
+
+        keepWithNext=True
     )
 
+    # -----------------------------------------------------
+    # OPTION
+    # -----------------------------------------------------
+
     option_style = ParagraphStyle(
+
         "VisionOption",
-        parent=styles["Normal"],
-        fontName=NORMAL_FONT,
-        fontSize=10,
-        leading=14,
-        leftIndent=20,
+
+        parent=normal_style,
+
+        leftIndent=14,
+
         spaceAfter=3
     )
 
+    # -----------------------------------------------------
+    # ANSWER
+    # -----------------------------------------------------
+
     answer_style = ParagraphStyle(
+
         "VisionAnswer",
-        parent=styles["Normal"],
+
+        parent=normal_style,
+
         fontName=BOLD_FONT,
-        fontSize=10,
-        leading=15,
-        leftIndent=5,
-        spaceBefore=4,
-        spaceAfter=5
+
+        textColor=colors.HexColor("#185C37"),
+
+        spaceBefore=3,
+
+        spaceAfter=5,
+
+        keepWithNext=True
     )
 
+    # -----------------------------------------------------
+    # EXPLANATION
+    # -----------------------------------------------------
+
     explanation_style = ParagraphStyle(
+
         "VisionExplanation",
-        parent=styles["Normal"],
-        fontName=NORMAL_FONT,
-        fontSize=9.5,
-        leading=14,
-        leftIndent=5,
+
+        parent=normal_style,
+
+        leftIndent=10,
+
+        textColor=colors.HexColor("#475467"),
+
         spaceAfter=8
+    )
+
+    # -----------------------------------------------------
+    # BULLET
+    # -----------------------------------------------------
+
+    bullet_style = ParagraphStyle(
+
+        "VisionBullet",
+
+        parent=normal_style,
+
+        leftIndent=16,
+
+        firstLineIndent=-9,
+
+        spaceAfter=4
+    )
+
+    # -----------------------------------------------------
+    # SMALL
+    # -----------------------------------------------------
+
+    small_style = ParagraphStyle(
+
+        "VisionSmall",
+
+        parent=normal_style,
+
+        fontSize=8.5,
+
+        leading=12,
+
+        spaceAfter=3
     )
 
     # =====================================================
@@ -308,9 +819,21 @@ def create_pdf(text, filename=None):
 
     story = []
 
+    cleaned_content = clean_text(text)
+
+    if not cleaned_content:
+
+        cleaned_content = "No content was generated."
+
+    lines = cleaned_content.split("\n")
+
+    # =====================================================
+    # PDF TITLE
+    # =====================================================
+
     story.append(
         Paragraph(
-            "VISIONAI",
+            "VisionAI",
             title_style
         )
     )
@@ -323,352 +846,357 @@ def create_pdf(text, filename=None):
     )
 
     # =====================================================
-    # PROCESS TEXT
+    # PROCESS CONTENT
     # =====================================================
-
-    # Normalize HTML line breaks BEFORE splitting
-    text = re.sub(
-        r"<br\s*/?>",
-        "\n",
-        text,
-        flags=re.IGNORECASE
-    )
-
-    lines = text.splitlines()
 
     i = 0
 
     while i < len(lines):
 
-        line = lines[i].strip()
+        raw_line = lines[i]
+
+        line = raw_line.strip()
 
         # -------------------------------------------------
-        # Empty line
+        # EMPTY LINE
         # -------------------------------------------------
 
         if not line:
 
             story.append(
+                Spacer(1, 4)
+            )
+
+            i += 1
+
+            continue
+
+        # -------------------------------------------------
+        # MARKDOWN TABLE
+        # -------------------------------------------------
+
+        table_rows, next_index = parse_markdown_table(
+            lines,
+            i
+        )
+
+        if table_rows:
+
+            formatted_rows = []
+
+            for row_index, row in enumerate(table_rows):
+
+                formatted_row = []
+
+                for cell in row:
+
+                    cell_text = format_inline(cell)
+
+                    if row_index == 0:
+
+                        cell_paragraph = Paragraph(
+                            f"<b>{cell_text}</b>",
+                            small_style
+                        )
+
+                    else:
+
+                        cell_paragraph = Paragraph(
+                            cell_text,
+                            small_style
+                        )
+
+                    formatted_row.append(
+                        cell_paragraph
+                    )
+
+                formatted_rows.append(
+                    formatted_row
+                )
+
+            # -------------------------------------------------
+            # Make rows equal length
+            # -------------------------------------------------
+
+            column_count = max(
+                len(row)
+                for row in formatted_rows
+            )
+
+            for row in formatted_rows:
+
+                while len(row) < column_count:
+
+                    row.append(
+                        Paragraph(
+                            "",
+                            small_style
+                        )
+                    )
+
+            # -------------------------------------------------
+            # TABLE
+            # -------------------------------------------------
+
+            table = Table(
+                formatted_rows,
+                repeatRows=1,
+                hAlign="LEFT"
+            )
+
+            table.setStyle(
+                TableStyle([
+
+                    (
+                        "BACKGROUND",
+                        (0, 0),
+                        (-1, 0),
+                        colors.HexColor("#EEF2F6")
+                    ),
+
+                    (
+                        "TEXTCOLOR",
+                        (0, 0),
+                        (-1, 0),
+                        colors.HexColor("#172033")
+                    ),
+
+                    (
+                        "GRID",
+                        (0, 0),
+                        (-1, -1),
+                        0.5,
+                        colors.HexColor("#D9DDE7")
+                    ),
+
+                    (
+                        "VALIGN",
+                        (0, 0),
+                        (-1, -1),
+                        "TOP"
+                    ),
+
+                    (
+                        "LEFTPADDING",
+                        (0, 0),
+                        (-1, -1),
+                        6
+                    ),
+
+                    (
+                        "RIGHTPADDING",
+                        (0, 0),
+                        (-1, -1),
+                        6
+                    ),
+
+                    (
+                        "TOPPADDING",
+                        (0, 0),
+                        (-1, -1),
+                        5
+                    ),
+
+                    (
+                        "BOTTOMPADDING",
+                        (0, 0),
+                        (-1, -1),
+                        5
+                    ),
+
+                ])
+            )
+
+            story.append(
                 Spacer(1, 5)
             )
 
-            i += 1
-            continue
+            story.append(table)
 
-        # -------------------------------------------------
-        # Markdown table
-        # -------------------------------------------------
+            story.append(
+                Spacer(1, 8)
+            )
 
-        if (
-            "|" in line
-            and i + 1 < len(lines)
-            and is_table_separator(lines[i + 1])
-        ):
-
-            table_data = []
-
-            # Header
-            header_cells = [
-                cell.strip()
-                for cell in line.strip("|").split("|")
-            ]
-
-            table_data.append([
-                Paragraph(
-                    format_text(cell, bold=True),
-                    ParagraphStyle(
-                        "TableHeader",
-                        fontName=BOLD_FONT,
-                        fontSize=8,
-                        leading=11
-                    )
-                )
-                for cell in header_cells
-            ])
-
-            i += 2
-
-            # Rows
-            while i < len(lines):
-
-                row_line = lines[i].strip()
-
-                if "|" not in row_line:
-                    break
-
-                cells = [
-                    cell.strip()
-                    for cell in row_line.strip("|").split("|")
-                ]
-
-                table_data.append([
-                    Paragraph(
-                        format_text(cell),
-                        ParagraphStyle(
-                            "TableCell",
-                            fontName=NORMAL_FONT,
-                            fontSize=8,
-                            leading=11
-                        )
-                    )
-                    for cell in cells
-                ])
-
-                i += 1
-
-            # Create table
-            if table_data:
-
-                column_count = len(table_data[0])
-
-                if column_count == 5:
-
-                    col_widths = [
-                        25,
-                        165,
-                        125,
-                        65,
-                        100
-                    ]
-
-                elif column_count == 4:
-
-                    col_widths = [
-                        30,
-                        210,
-                        110,
-                        90
-                    ]
-
-                else:
-
-                    available_width = 502
-
-                    col_widths = [
-                        available_width / column_count
-                    ] * column_count
-
-                table = Table(
-                    table_data,
-                    repeatRows=1,
-                    colWidths=col_widths
-                )
-
-                table.setStyle(
-                    TableStyle([
-
-                        (
-                            "BACKGROUND",
-                            (0, 0),
-                            (-1, 0),
-                            colors.HexColor("#E8ECF4")
-                        ),
-
-                        (
-                            "GRID",
-                            (0, 0),
-                            (-1, -1),
-                            0.5,
-                            colors.grey
-                        ),
-
-                        (
-                            "VALIGN",
-                            (0, 0),
-                            (-1, -1),
-                            "TOP"
-                        ),
-
-                        (
-                            "LEFTPADDING",
-                            (0, 0),
-                            (-1, -1),
-                            5
-                        ),
-
-                        (
-                            "RIGHTPADDING",
-                            (0, 0),
-                            (-1, -1),
-                            5
-                        ),
-
-                        (
-                            "TOPPADDING",
-                            (0, 0),
-                            (-1, -1),
-                            5
-                        ),
-
-                        (
-                            "BOTTOMPADDING",
-                            (0, 0),
-                            (-1, -1),
-                            5
-                        )
-                    ])
-                )
-
-                story.append(table)
-
-                story.append(
-                    Spacer(1, 12)
-                )
+            i = next_index
 
             continue
 
-        # -------------------------------------------------
-        # Clean current line
-        # -------------------------------------------------
+        # =================================================
+        # HEADINGS
+        # =================================================
 
-        clean_line = clean_text(line)
+        if re.match(r"^#\s+", raw_line):
 
-        if not clean_line:
-
-            i += 1
-            continue
-
-        # -------------------------------------------------
-        # Heading detection
-        # -------------------------------------------------
-
-        heading_keywords = [
-            "section a",
-            "section b",
-            "section c",
-            "2-mark questions",
-            "5-mark questions",
-            "10-mark questions",
-            "multiple-choice questions",
-            "multiple choice questions",
-            "mcqs",
-            "question paper",
-            "subject guide",
-            "bloom's taxonomy",
-            "remember",
-            "understand",
-            "apply",
-            "analyze",
-            "evaluate",
-            "create",
-            "correct answer",
-            "explanation"
-        ]
-
-        if any(
-            keyword in clean_line.lower()
-            for keyword in heading_keywords
-        ):
+            heading = re.sub(
+                r"^#\s+",
+                "",
+                raw_line
+            )
 
             story.append(
                 Paragraph(
-                    format_text(clean_line, bold=True),
-                    heading_style
+                    format_inline(heading),
+                    h1_style
                 )
             )
 
             i += 1
+
             continue
 
-        # -------------------------------------------------
-        # Numbered question
-        # -------------------------------------------------
+        if re.match(r"^##\s+", raw_line):
+
+            heading = re.sub(
+                r"^##\s+",
+                "",
+                raw_line
+            )
+
+            story.append(
+                Paragraph(
+                    format_inline(heading),
+                    h2_style
+                )
+            )
+
+            i += 1
+
+            continue
+
+        if re.match(r"^#{3,6}\s+", raw_line):
+
+            heading = re.sub(
+                r"^#{3,6}\s+",
+                "",
+                raw_line
+            )
+
+            story.append(
+                Paragraph(
+                    format_inline(heading),
+                    h3_style
+                )
+            )
+
+            i += 1
+
+            continue
+
+        # =================================================
+        # QUESTION LINES
+        # =================================================
 
         if re.match(
             r"^\d+[\.\)]\s+",
-            clean_line
+            line
         ):
 
             story.append(
                 Paragraph(
-                    format_text(clean_line),
+                    format_inline(line),
                     question_style
                 )
             )
 
             i += 1
+
             continue
 
-        # -------------------------------------------------
-        # MCQ options
-        # -------------------------------------------------
+        # =================================================
+        # OPTIONS
+        # =================================================
 
         if re.match(
             r"^[A-Da-d][\.\)]\s+",
-            clean_line
+            line
         ):
 
             story.append(
                 Paragraph(
-                    format_text(clean_line),
+                    format_inline(line),
                     option_style
                 )
             )
 
             i += 1
+
             continue
 
-        # -------------------------------------------------
-        # Correct Answer
-        # -------------------------------------------------
+        # =================================================
+        # BULLETS
+        # =================================================
 
-        if clean_line.lower().startswith(
-            "correct answer"
+        if re.match(
+            r"^[-*•]\s+",
+            line
+        ):
+
+            bullet_text = re.sub(
+                r"^[-*•]\s+",
+                "",
+                line
+            )
+
+            story.append(
+                Paragraph(
+                    "• " + format_inline(bullet_text),
+                    bullet_style
+                )
+            )
+
+            i += 1
+
+            continue
+
+        # =================================================
+        # ANSWER
+        # =================================================
+
+        if re.match(
+            r"^(answer|correct answer)\s*:",
+            line,
+            flags=re.IGNORECASE
         ):
 
             story.append(
                 Paragraph(
-                    format_text(clean_line, bold=True),
+                    format_inline(line),
                     answer_style
                 )
             )
 
             i += 1
+
             continue
 
-        # -------------------------------------------------
-        # Explanation
-        # -------------------------------------------------
+        # =================================================
+        # EXPLANATION
+        # =================================================
 
-        if clean_line.lower().startswith(
-            "explanation"
+        if re.match(
+            r"^explanation\s*:",
+            line,
+            flags=re.IGNORECASE
         ):
 
             story.append(
                 Paragraph(
-                    format_text(clean_line, bold=True),
+                    format_inline(line),
                     explanation_style
                 )
             )
 
             i += 1
+
             continue
 
-        # -------------------------------------------------
-        # Bullet point
-        # -------------------------------------------------
-
-        if clean_line.startswith("- "):
-
-            clean_line = clean_line[2:].strip()
-
-            story.append(
-                Paragraph(
-                    format_text("- " + clean_line),
-                    normal_style
-                )
-            )
-
-            i += 1
-            continue
-
-        # -------------------------------------------------
-        # Normal paragraph
-        # -------------------------------------------------
+        # =================================================
+        # NORMAL TEXT
+        # =================================================
 
         story.append(
             Paragraph(
-                format_text(clean_line),
+                format_inline(line),
                 normal_style
             )
         )
@@ -684,6 +1212,10 @@ def create_pdf(text, filename=None):
         onFirstPage=add_page_number,
         onLaterPages=add_page_number
     )
+
+    # =====================================================
+    # RETURN PDF BYTES
+    # =====================================================
 
     buffer.seek(0)
 

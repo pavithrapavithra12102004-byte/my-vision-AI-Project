@@ -334,6 +334,39 @@ header {
 
     border: 1px solid rgba(255,255,255,0.08);
 }
+/* =====================================================
+   HOME ACTION BUTTONS
+   ===================================================== */
+
+.home-action {
+    padding: 18px 20px;
+    border-radius: 16px;
+
+    background: rgba(246,201,69,0.07);
+
+    border: 1px solid rgba(246,201,69,0.18);
+
+    text-align: center;
+
+    margin-bottom: 10px;
+}
+
+.home-action-icon {
+    font-size: 28px;
+    margin-bottom: 8px;
+}
+
+.home-action-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.home-action-text {
+    font-size: 12px;
+    color: #9298ad;
+    margin-top: 5px;
+}
 
 </style>
 """, unsafe_allow_html=True)
@@ -467,8 +500,58 @@ learning resources.
 
 </div>
 """, unsafe_allow_html=True)
+           # =====================================================
+    # QUICK ACTIONS
+    # =====================================================
 
+    st.markdown(
+        '<div class="section-title">Quick <span>Actions</span></div>',
+        unsafe_allow_html=True
+    )
 
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        st.markdown(
+            """
+            <div class="home-action">
+                <div class="home-action-icon">📄</div>
+                <div class="home-action-title">Study Material</div>
+                <div class="home-action-text">
+                    Upload your PDF and build your AI knowledge base.
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+
+    with col2:
+        st.markdown(
+            """
+            <div class="home-action">
+                <div class="home-action-icon">✦</div>
+                <div class="home-action-title">Ask VisionAI</div>
+                <div class="home-action-text">
+                    Ask questions and get answers directly from your study material.
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+
+    with col3:
+        st.markdown(
+            """
+            <div class="home-action">
+                <div class="home-action-icon">🎯</div>
+                <div class="home-action-title">Exam Preparation</div>
+                <div class="home-action-text">
+                    Generate MCQs, exam questions and question papers.
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
     # =====================================================
     # STUDY TOOLS
     # =====================================================
@@ -771,23 +854,128 @@ elif page == "📘 Subject Guide":
             ):
 
                 st.session_state.guide = ask_question(
-                    """
-Generate a complete subject guide for this module.
+    """
+You are generating a formal academic Subject Guide from the uploaded PDF.
 
-Include:
+IMPORTANT:
+Use ONLY information that is actually present in the uploaded PDF.
+Do not add information from your own knowledge.
+Do not invent chapters, units, topics, examples, advantages, or disadvantages.
 
-- Introduction
-- Important Topics
-- Definitions
-- Advantages
-- Disadvantages
-- Examples
-- Key Points
-- Revision Notes
+The output must be clean plain text because it will be converted directly into a professional PDF.
 
-Use only the uploaded PDF.
+STRICT FORMATTING RULES:
+
+1. DO NOT use Markdown tables.
+2. DO NOT use the | character.
+3. DO NOT use Markdown headings such as #, ##, or ###.
+4. DO NOT use **bold** or *italic* Markdown.
+5. DO NOT use HTML tags.
+6. DO NOT use <br>.
+7. DO NOT create links.
+8. DO NOT write [svg] or localhost links.
+9. DO NOT use asterisks for formatting.
+10. Use normal numbered headings and bullet points only.
+11. Keep the terminology and information from the uploaded PDF.
+12. If the PDF does not provide enough information for a section, write:
+   "Not explicitly covered in the uploaded PDF."
+13. Do not claim that a chapter or unit exists unless it can actually be identified from the uploaded PDF.
+
+Use exactly this structure:
+
+VISIONAI
+AI Subject Guide & Question Bank
+
+SUBJECT:
+[Subject name if clearly available in the PDF]
+
+MODULE:
+[Module name if clearly available in the PDF]
+
+1. INTRODUCTION
+
+Write a clear academic introduction based only on the PDF.
+
+2. IMPORTANT TOPICS
+
+List the important topics using numbered items.
+
+For each topic use this format:
+
+1. Topic Name
+   Core Idea:
+   Explain the topic using only information from the PDF.
+
+2. Topic Name
+   Core Idea:
+   Explain the topic using only information from the PDF.
+
+3. DEFINITIONS
+
+List important terms and their definitions.
+
+Term:
+Definition:
+
+Term:
+Definition:
+
+4. ADVANTAGES
+
+List only advantages that are supported by the PDF.
+
+1. Advantage
+   Explanation:
+
+2. Advantage
+   Explanation:
+
+5. DISADVANTAGES OR LIMITATIONS
+
+List only disadvantages or limitations that are actually supported by the PDF.
+
+If the PDF does not explicitly discuss disadvantages or limitations, write:
+
+Not explicitly covered in the uploaded PDF.
+
+6. EXAMPLES
+
+List examples that are actually given in the PDF.
+
+1. Example name
+   Explanation:
+
+2. Example name
+   Explanation:
+
+7. KEY POINTS
+
+List the most important points from the PDF.
+
+1. Key point
+2. Key point
+3. Key point
+
+8. REVISION NOTES
+
+Provide concise revision notes based only on the PDF.
+
+Topic:
+Important points:
+
+Topic:
+Important points:
+
+FINAL RULE:
+
+Return ONLY the subject guide.
+Do not add comments about how you generated it.
+Do not mention missing information unless required by the instructions above.
+Do not create Markdown tables.
+Do not use special Markdown formatting.
 """
-                )
+)
+                
 
         if st.session_state.guide:
 
